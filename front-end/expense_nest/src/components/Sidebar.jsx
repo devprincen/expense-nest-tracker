@@ -5,6 +5,7 @@ const NAV_ITEMS = [
     { key: "categories", label: "Categories", icon: "ti-category" },
     { key: "transactions", label: "Transactions", icon: "ti-receipt" },
     { key: "profile", label: "Profile", icon: "ti-user-circle" },
+    { key: "reports", label: "Reports", icon: "ti-char-bar" },
 ];
 
 export default function Sidebar({ activePage, setActivePage, collapsed, onToggleCollapse }) {
