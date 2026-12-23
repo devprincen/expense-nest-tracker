@@ -1,68 +1,77 @@
+// src/App.jsx
 import React, { useState } from "react";
 import Sidebar from "./components/Sidebar";
+import Topbar from "./components/Topbar";
 import DashboardPage from "./pages/DashboardPage";
-import CategoriesPage from "./pages/CategoriesPage";
 import TransactionsPage from "./pages/TransactionsPage";
+import CategoriesPage from "./pages/CategoriesPage";
+import BudgetPage from "./pages/BudgetPage";
+import SavingsGoalsPage from "./pages/SavingsGoalsPage";
+import ReportPage from "./pages/ReportPage";
 import ProfilePage from "./pages/ProfilePage";
-import ReportPage from "./pages/Reportpage";
+import SettingsPage from "./pages/SettingsPage";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { FinanceProvider } from "./context/FinanceContext";
 
 function AuthenticatedApp() {
-  const { customer, logout } = useAuth();
+  const { logout } = useAuth();
   const [activePage, setActivePage] = useState("dashboard");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [focusedCategory, setFocusedCategory] = useState(null);
+  const [searchText, setSearchText] = useState("");
+  const [searchToken, setSearchToken] = useState(0);
 
   function goToPage(page) {
-    if (page !== "transactions") setFocusedCategory(null);
+    setFocusedCategory(null);
+    setSearchText("");
     setActivePage(page);
   }
 
-  function openCategoryInTransactions(category) {
+  function openCategory(category) {
     setFocusedCategory(category);
+    setSearchText("");
     setActivePage("transactions");
   }
 
-  const firstName = customer?.firstName || "";
-  const initial = firstName ? firstName[0].toUpperCase() : "?";
+  function handleGlobalSearch(text) {
+    setFocusedCategory(null);
+    setSearchText(text);
+    setSearchToken((t) => t + 1);
+    setActivePage("transactions");
+  }
 
   return (
-    <div className="app-shell">
-      <Sidebar
-        activePage={activePage}
-        setActivePage={goToPage}
-        collapsed={sidebarCollapsed}
-        onToggleCollapse={() => setSidebarCollapsed((p) => !p)}
-      />
-      <main className="app-main">
-        {/* Topbar */}
-        <div className="topbar">
-          <button
-            className="topbar-user"
-            onClick={() => goToPage("profile")}
-            title="View profile"
-            style={{ cursor: "pointer", background: activePage === "profile" ? "var(--green-50)" : undefined }}
-          >
-            <div className="avatar-circle">{initial}</div>
-            <span className="topbar-user-name">{firstName}</span>
-          </button>
-          <button className="logout-btn" onClick={logout}>
-            <i className="ti ti-logout-2" aria-hidden="true"></i>
-            Log out
-          </button>
-        </div>
 
-        {activePage === "dashboard" && <DashboardPage onNavigate={goToPage} />}
-        {activePage === "categories" && <CategoriesPage onOpenCategory={openCategoryInTransactions} />}
-        {activePage === "transactions" && (
-          <TransactionsPage focusedCategory={focusedCategory} onClearFocus={() => setFocusedCategory(null)} />
-        )}
-        {activePage === "profile" && <ProfilePage />}
-        {activePage === "reports" && <ReportPage />}
-      </main>
-    </div>
+    <FinanceProvider>
+      <div className="app-shell">
+        <Sidebar
+          activePage={activePage}
+          setActivePage={goToPage}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((p) => !p)}
+          onLogout={logout}
+        />
+        <main className="app-main">
+          <Topbar onNavigate={goToPage} onSearch={handleGlobalSearch} />
+
+          {activePage === "dashboard" && <DashboardPage onNavigate={goToPage} />}
+          {activePage === "transactions" && (
+            <TransactionsPage key={`txn-${focusedCategory?.id || "all"}-${searchToken}`} focusedCategory={focusedCategory} initialSearch={searchText} />
+          )}
+
+          {activePage === "income" && <TransactionsPage key="income" lockedType="CREDIT" />}
+          {activePage === "expenses" && <TransactionsPage key="expenses" lockedType="DEBIT" />}
+          {activePage === "categories" && <CategoriesPage onOpenCategory={openCategory} />}
+          {activePage === "budget" && <BudgetPage />}
+          {activePage === "goals" && <SavingsGoalsPage />}
+          {activePage === "reports" && <ReportPage />}
+          {activePage === "profile" && <ProfilePage onNavigate={goToPage} />}
+          {activePage === "settings" && <SettingsPage />}
+        </main>
+      </div>
+    </FinanceProvider>
   );
 }
 
@@ -75,5 +84,9 @@ function AuthGate() {
 }
 
 export default function App() {
-  return <AuthProvider><AuthGate /></AuthProvider>;
+  return (
+    <AuthProvider>
+      <AuthGate />
+    </AuthProvider>
+  );
 }

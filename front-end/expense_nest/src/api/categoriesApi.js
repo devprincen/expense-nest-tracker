@@ -2,7 +2,7 @@ import api from "./axiosConfig";
 import { mapCategory } from "./mappers";
 
 // GET /api/category
-export async function fetchCategories() {
+export async function fetchCategories(customerId) {
   const params = customerId ? { customerId } : {};
   const response = await api.get("/api/category", { params });
   return response.data.map(mapCategory);

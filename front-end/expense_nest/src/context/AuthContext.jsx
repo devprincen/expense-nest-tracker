@@ -1,35 +1,49 @@
+
+
 import React, { createContext, useContext, useState } from "react";
 import api from "../api/axiosConfig";
+import { mapCustomer } from "../api/mappers"
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-    const [token, setToken] = useState(() => localStorage.getItem("expensenest_token"));
+    const [token, setToken] = useState(() => localStorage.getItem("expenseNest_token"));
     const [customer, setCustomer] = useState(() => {
-        const store = localStorage.getItem("expensenest_token");
-        return store ? JSON.parse(store) : null;
+        const stored = localStorage.getItem("expenseNest_customer");
+        return stored ? JSON.parse(stored) : null;
     });
 
     function login(newToken, customerData) {
         setToken(newToken);
         setCustomer(customerData);
-        localStorage.setItem("expensenest_token", newToken);
-        localStorage.setItem("expensenest_customer", JSON.stringify(customerData));
+        localStorage.setItem("expenseNest_token", newToken);
+        localStorage.setItem("expenseNest_customer", JSON.stringify(customerData));
     }
 
     function logout() {
         setToken(null);
         setCustomer(null);
-        localStorage.removeItem("expensenest_token");
-        localStorage.removeItem("expensenest_customer");
+        localStorage.removeItem("expenseNest_token");
+        localStorage.removeItem("expenseNest_customer");
     }
 
-    // Updates the logged-in customer's budget/income/status locally and
-    // tries to persist it via PUT /api/customer/updateCustomer/{id}.
-    // NOTE: as of now, that backend endpoint doesn't actually save anything
-    // yet (it just returns a string) — see customersApi.js for details.
-    async function updateCustomerProfile(update) {
+    async function updateCustomerProfile(updates) {
+        if (!customer) return;
+        const merged = { ...customer, ...updates };
+        const payload = {
+            first_name: merged.firstName,
+            last_name: merged.lastName,
+            email: merged.email,
+            budget: Number(merged.budget) || 0,
+            income: Number(merged.income) || 0,
+            profile_photo: merged.profilePhoto || "",
+        };
 
+        const response = await api.put(`/api/customer/updateCustomer/${customer.id}`, payload);
+        const { profilePhoto, ...serverRest } = mapCustomer(response.data) || {};
+        const updated = { ...customer, ...serverRest, ...(profilePhoto ? { profilePhoto} : {}), ...updates };
+        setCustomer(updated);
+        localStorage.setItem("expenseNest_customer", JSON.stringify(updated));
     }
 
     const isAuthenticated = Boolean(token);

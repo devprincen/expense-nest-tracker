@@ -1,5 +1,7 @@
 {
     "cSpell.words": [
+        "jsonwebtoken",
+        "projectlombok",
         "springframework"
     ],
     "java.debug.settings.onBuildFailureProceed": true

@@ -1,25 +1,21 @@
-// Converts backend snake_case customer object → frontend camelCase
-// Backend sends: { id, first_name, last_name, email, budget, income, status }
-// Frontend uses: { id, firstName, lastName, email, budget, income, status }
+// src/api/mappers.js
+
 export function mapCustomer(c) {
     if (!c) return null;
     return {
         id: c.id,
         firstName: c.first_name || c.firstName || "",
         lastName: c.last_name || c.lastName || "",
-        email: c.email ?? 0,
-        password: c.password ?? 0,
+        email: c.email || "",
+        budget: c.budget ?? 0,
         income: c.income ?? 0,
         status: c.status || "ACTIVE",
+        profilePhoto: c.profile_photo || c.profilePhoto || null,
     };
 }
 
-// Converts backend snake_case category → frontend camelCase
-// Backend sends: { id, customer_id, category_name, category_description, category_type }
-// Frontend uses: { id, customerId, categoryName, categoryDescription, categoryType }
 export function mapCategory(c) {
     if (!c) return null;
-
     return {
         id: c.id,
         customerId: c.customer_id || c.customerId || null,
@@ -29,18 +25,37 @@ export function mapCategory(c) {
     };
 }
 
-// Converts backend snake_case transaction → frontend camelCase
-// Backend sends: { id, customer_id, category_id, amount, comment, date, transaction_type }
-// Frontend uses: { id, customerId, categoryId, amount, comment, date, type }
-export function mapTransaction(c) {
-    if (!c) return null;
+export function mapTransaction(t) {
+    if (!t) return null;
     return {
-        id: c.id,
-        customerId: c.customer_id || c.customerId || null,
-        categoryId: c.categoryId || c.category_id || null,
-        amount: c.amount || 0,
-        comment: c.comment || "",
+        id: t.id,
+        customerId: t.customer_id || t.customerId || null,
+        categoryId: t.category_id || t.categoryId || null,
+        amount: t.amount ?? 0,
+        comment: t.comment || "",
         date: t.date || null,
-        type: t.transaction_type || t.type || "DEBIT",
+        type: t.transaction_type || t.transactionType || t.type || "DEBIT",
     };
+}
+
+export function mapSavingsGoal(g) {
+    if (!g) return null;
+    return {
+        id: g.id,
+        customerId: g.customer_id || g.customerId || null,
+        goalName: g.goal_name || g.goalName || "",
+        targetAmount: Number(g.target_amount ?? g.targetAmount ?? 0),
+        savedAmount: Number(g.saved_amount ?? g.savedAmount ?? 0),
+        monthlyTarget: Number(g.monthly_target ?? g.monthlyTarget ?? 0),
+    };
+}
+
+const toCamel = (k) => k.replace(/_([a-z])/g, (_, ch) => ch.toUpperCase());
+export function dualKeys(obj) {
+    const out = {};
+    Object.entries(obj).forEach(([k, v]) => {
+        out[k] = v;
+        out[toCamel(k)] = v;
+    });
+    return out;
 }

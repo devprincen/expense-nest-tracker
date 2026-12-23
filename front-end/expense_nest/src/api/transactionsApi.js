@@ -1,4 +1,5 @@
 import api from "./axiosConfig";
+import { mapTransaction } from "./mappers";
 
 // GET /api/transaction?customerId={id}
 // Passing customerId as query param so backend returns only this

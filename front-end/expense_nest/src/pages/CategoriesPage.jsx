@@ -1,99 +1,76 @@
-import React, { useState, useMemo, useEffect } from "react";
-import DataTable from "../components/DataTable";
+// src/pages/CategoriesPage.jsx
+import React, { useMemo, useState } from "react";
 import CollapsibleFormCard from "../components/CollapsibleFormCard";
 import { useAuth } from "../context/AuthContext";
-import { fetchCategories, createCategory, updateCategory, deleteCategory } from "../api/categoriesApi";
+import { useFinance } from "../context/FinanceContext";
+import { createCategory, updateCategory, deleteCategory } from "../api/categoriesApi";
+import { inr, sameId, categoryIcon } from "../utils/finance";
 
-const emptyForm = {
-  categoryName: "",
-  categoryDescription: "",
-  categoryType: "INCOME",
-};
-
-const TYPE_OPTIONS = ["INCOME", "EXPENSE"];
+const emptyForm = { categoryName: "", categoryDescription: "", categoryType: "EXPENSE" };
 
 export default function CategoriesPage({ onOpenCategory }) {
   const { customer } = useAuth();
-
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
+  const { categories, transactions, loading, error, refresh } = useFinance();
 
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState({});
-  const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState("All");
   const [formOpen, setFormOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [typeFilter, setTypeFilter] = useState("All");
+  const [search, setSearch] = useState("");
 
-  // GET /api/category
-  // NOTE: your current backend returns ALL categories from every customer
-  // (CategoryServices.getAllCategories has no filtering). Until you add
-  // customer-based filtering server-side, this filters client-side to
-  // show only the logged-in customer's own categories.
-  useEffect(() => {
-    let isMounted = true;
-    async function loadData() {
-      setLoading(true);
-      setLoadError("");
-      try {
-        const data = await fetchCategories();
-        console.log("Categories from backend:", data);
-        console.log("Logged-in customer id:", customer?.id);
-        if (isMounted) setCategories(data);
-      } catch (err) {
-        if (isMounted) setLoadError("Could not load categories from the server.");
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    }
-    loadData();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  const myCategories = useMemo(() => {
-    if (!customer) return [];
-    return categories.filter(
-      (c) => String(c.customerId).toLowerCase() === String(customer.id).toLowerCase()
-    );
-  }, [categories, customer]);
+  const cards = useMemo(() => {
+    return categories
+      .filter((c) => {
+        if (typeFilter !== "All" && c.categoryType !== typeFilter) return false;
+        const q = search.trim().toLowerCase();
+        return !q || `${c.categoryName} ${c.categoryDescription}`.toLowerCase().includes(q);
+      })
+      .map((c) => {
+        const mine = transactions.filter((t) => sameId(t.categoryId, c.id));
+        const earned = mine.filter((t) => t.type === "CREDIT").reduce((s, t) => s + Number(t.amount), 0);
+        const spent = mine.filter((t) => t.type === "DEBIT").reduce((s, t) => s + Number(t.amount), 0);
+        return { ...c, earned, spent, net: earned - spent, count: mine.length };
+      });
+  }, [categories, transactions, typeFilter, search]);
 
   function handleChange(field, value) {
-    setForm((prev) => ({ ...prev, [field]: value }));
-    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: null }));
+    setForm((p) => ({ ...p, [field]: value }));
+    if (errors[field]) setErrors((p) => ({ ...p, [field]: null }));
   }
 
   function validate() {
-    const newErrors = {};
-    if (!form.categoryName.trim()) newErrors.categoryName = "Category name is required";
-    if (!form.categoryDescription.trim()) newErrors.categoryDescription = "Add a short description";
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    const e = {};
+    if (!form.categoryName.trim()) e.categoryName = "Category name is required.";
+    if (!form.categoryDescription.trim()) e.categoryDescription = "Please add a short description.";
+    setErrors(e);
+    return Object.keys(e).length === 0;
   }
 
-  function handleStartAdd() {
+  function openAdd() {
     setEditingId(null);
     setForm(emptyForm);
     setErrors({});
     setFormOpen(true);
   }
 
-  function handleStartEdit(category) {
-    setEditingId(category.id);
-    setForm({
-      categoryName: category.categoryName,
-      categoryDescription: category.categoryDescription,
-      categoryType: category.categoryType,
-    });
+  function openEdit(c, e) {
+    e.stopPropagation();
+    setEditingId(c.id);
+    setForm({ categoryName: c.categoryName, categoryDescription: c.categoryDescription, categoryType: c.categoryType });
     setErrors({});
     setFormOpen(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  // POST /api/category (includes customerId from the logged-in customer)
-  // or PUT /api/category/{id}
+  function closeForm() {
+    setFormOpen(false);
+    setEditingId(null);
+    setErrors({});
+    setForm(emptyForm);
+  }
+
   async function handleSave() {
     if (!validate()) return;
     setSaving(true);
@@ -104,78 +81,53 @@ export default function CategoriesPage({ onOpenCategory }) {
         categoryDescription: form.categoryDescription.trim(),
         categoryType: form.categoryType,
       };
-      if (editingId) {
-        const updated = await updateCategory(editingId, payload);
-        setCategories((prev) => prev.map((c) => (c.id === editingId ? updated : c)));
-      } else {
-        const created = await createCategory(payload);
-        setCategories((prev) => [created, ...prev]);
-      }
-      setForm(emptyForm);
-      setErrors({});
-      setFormOpen(false);
-      setEditingId(null);
+      if (editingId) await updateCategory(editingId, payload);
+      else await createCategory(payload);
+      await refresh();
+      closeForm();
     } catch (err) {
-      setErrors({ form: "Could not save category. Please try again." });
+      setErrors({ form: "Could not save the category. Please try again." });
     } finally {
       setSaving(false);
     }
   }
 
-  function handleCancel() {
-    setForm(emptyForm);
-    setErrors({});
-    setFormOpen(false);
-    setEditingId(null);
-  }
-
-  // DELETE /api/category/{id}
   async function handleDelete(id, e) {
     e.stopPropagation();
+    if (!window.confirm("Delete this category? Its transactions will stay but will show as 'Unknown'.")) return;
     try {
       await deleteCategory(id);
-      setCategories((prev) => prev.filter((c) => c.id !== id));
+      await refresh();
     } catch (err) {
-      console.error("Failed to delete category", err);
+      window.alert("Could not delete the category. Please try again.");
     }
   }
 
-  const filtered = useMemo(() => {
-    return myCategories.filter((c) => {
-      const matchesSearch = `${c.categoryName} ${c.categoryDescription}`
-        .toLowerCase()
-        .includes(search.toLowerCase());
-      const matchesType = typeFilter === "All" || c.categoryType === typeFilter;
-      return matchesSearch && matchesType;
-    });
-  }, [myCategories, search, typeFilter]);
-
-  const typeBadgeClass = (type) => (type === "INCOME" ? "status-active" : "status-inactive");
-
   return (
     <div>
-      <div className="page-header">
+      {/* NAYA: header — CATEGORIES title + Create category button */}
+      <div className="cat-head">
         <div>
-          <h1>Categories</h1>
-          <p>Group your transactions into income and expense categories</p>
+          <h1 className="cat-title">CATEGORIES</h1>
+          <p className="cat-subtitle">All your transactions across categories</p>
         </div>
-        <div className="page-stats">
-          <div className="stat-pill">
-            <span className="stat-label">Total</span>
-            <span className="stat-value">{myCategories.length}</span>
-          </div>
-          <button className="btn btn-primary" onClick={handleStartAdd} style={{ alignSelf: "center" }}>
-            <i className="ti ti-plus" aria-hidden="true"></i>
-            Add category
-          </button>
-        </div>
+        <button className="btn btn-primary" onClick={openAdd}>
+          <i className="ti ti-plus" aria-hidden="true"></i> Create category
+        </button>
       </div>
 
+      {error && (
+        <div className="error-banner">
+          <i className="ti ti-alert-circle" aria-hidden="true"></i>
+          {error}
+        </div>
+      )}
+
       <CollapsibleFormCard
-        title={editingId ? "Edit category" : "Add new category"}
+        title={editingId ? "Edit category" : "Create category"}
         icon={editingId ? "ti-pencil" : "ti-category-plus"}
         isOpen={formOpen}
-        onToggle={() => (formOpen ? handleCancel() : setFormOpen(true))}
+        onToggle={() => (formOpen ? closeForm() : openAdd())}
       >
         {errors.form && (
           <div className="error-banner">
@@ -184,10 +136,7 @@ export default function CategoriesPage({ onOpenCategory }) {
           </div>
         )}
         <div className="form-grid">
-          <div className="field">
-            <label>Customer ID</label>
-            <input type="text" value={customer.id} disabled />
-          </div>
+          {/* Customer ID form me nahi dikhate (payload me chala jata hai); Category ID sirf edit me dikhti hai */}
           {editingId && (
             <div className="field">
               <label>Category ID</label>
@@ -196,110 +145,93 @@ export default function CategoriesPage({ onOpenCategory }) {
           )}
           <div className={`field ${errors.categoryName ? "field-error" : ""}`}>
             <label>Category name</label>
-            <input
-              type="text"
-              placeholder="Groceries"
-              value={form.categoryName}
-              onChange={(e) => handleChange("categoryName", e.target.value)}
-              autoFocus
-            />
+            <input type="text" placeholder="Groceries" value={form.categoryName} onChange={(e) => handleChange("categoryName", e.target.value)} />
             {errors.categoryName && <span className="field-error-msg">{errors.categoryName}</span>}
           </div>
           <div className="field">
             <label>Category type</label>
             <select value={form.categoryType} onChange={(e) => handleChange("categoryType", e.target.value)}>
-              {TYPE_OPTIONS.map((t) => (
-                <option key={t} value={t}>{t === "INCOME" ? "Income" : "Expense"}</option>
-              ))}
+              <option value="INCOME">Income</option>
+              <option value="EXPENSE">Expense</option>
             </select>
           </div>
           <div className={`field ${errors.categoryDescription ? "field-error" : ""}`} style={{ gridColumn: "1 / -1" }}>
             <label>Description</label>
-            <input
-              type="text"
-              placeholder="Daily and weekly grocery shopping"
-              value={form.categoryDescription}
-              onChange={(e) => handleChange("categoryDescription", e.target.value)}
-            />
+            <input type="text" placeholder="Daily and weekly grocery shopping" value={form.categoryDescription} onChange={(e) => handleChange("categoryDescription", e.target.value)} />
             {errors.categoryDescription && <span className="field-error-msg">{errors.categoryDescription}</span>}
           </div>
         </div>
-
         <div className="form-actions">
-          <button className="btn btn-secondary" onClick={handleCancel}>
-            Cancel
-          </button>
+          <button className="btn btn-secondary" onClick={closeForm}>Cancel</button>
           <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
             {saving ? (
-              <>
-                <i className="ti ti-loader-2 spin" aria-hidden="true"></i>
-                Saving...
-              </>
+              <><i className="ti ti-loader-2 spin" aria-hidden="true"></i> Saving...</>
             ) : (
-              <>
-                <i className="ti ti-device-floppy" aria-hidden="true"></i>
-                {editingId ? "Update category" : "Save category"}
-              </>
+              <><i className="ti ti-device-floppy" aria-hidden="true"></i> {editingId ? "Update category" : "Save category"}</>
             )}
           </button>
         </div>
       </CollapsibleFormCard>
 
-      {loadError && (
-        <div className="error-banner">
-          <i className="ti ti-alert-circle" aria-hidden="true"></i>
-          {loadError}
+      <div className="cat-toolbar">
+        <div className="search-box">
+          <i className="ti ti-search" aria-hidden="true"></i>
+          <input type="text" placeholder="Search categories..." value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-      )}
+        <select className="filter-select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+          <option value="All">All types</option>
+          <option value="INCOME">Income</option>
+          <option value="EXPENSE">Expense</option>
+        </select>
+      </div>
 
       {loading ? (
         <div className="empty-state">
           <i className="ti ti-loader-2 spin" aria-hidden="true"></i>
           <p>Loading categories...</p>
         </div>
+      ) : cards.length === 0 ? (
+        <div className="empty-state">
+          <i className="ti ti-category" aria-hidden="true"></i>
+          <p>No categories yet. Create your first one.</p>
+        </div>
       ) : (
-        <DataTable
-          columns={["Category ID", "Category Name", "Category Type", "Description", "Actions"]}
-          rows={filtered}
-          searchTerm={search}
-          onSearchChange={setSearch}
-          emptyIcon="ti-category"
-          emptyText="No categories yet — add your first one above"
-          filterSlot={
-            <select className="filter-select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-              <option value="All">All types</option>
-              <option value="INCOME">Income</option>
-              <option value="EXPENSE">Expense</option>
-            </select>
-          }
-          renderRow={(c) => (
-            <tr
+        <div className="cat-grid">
+          {cards.map((c) => (
+            <div
               key={c.id}
-              className="clickable-row"
-              onClick={() => onOpenCategory && onOpenCategory(c)}
-              title="View transactions for this category"
+              className={`cat-card ${c.categoryType === "INCOME" ? "tone-income" : "tone-expense"}`}
+              onClick={() => onOpenCategory(c)}
+              title="View transactions of this category"
             >
-              <td><span className="id-chip">#{String(c.id).slice(0, 8)}</span></td>
-              <td style={{ fontWeight: 600 }}>{c.categoryName}</td>
-              <td>
-                <span className={`status-chip ${typeBadgeClass(c.categoryType)}`}>
-                  {c.categoryType === "INCOME" ? "Income" : "Expense"}
-                </span>
-              </td>
-              <td className="comment-cell">{c.categoryDescription}</td>
-              <td>
-                <div className="row-actions">
-                  <button className="btn-icon-ghost" onClick={(e) => { e.stopPropagation(); handleStartEdit(c); }} title="Edit">
+              <div className="cat-card-head">
+                <div className="cat-card-name">
+                  <span className="cat-icon"><i className={`ti ${categoryIcon(c.categoryName, c.categoryType)}`} aria-hidden="true"></i></span>
+                  {c.categoryName}
+                </div>
+                <div className={`cat-net ${c.net >= 0 ? "pos" : "neg"}`}>{c.net >= 0 ? "+" : "-"}{inr(Math.abs(c.net))}</div>
+              </div>
+              <div className="cat-card-body">
+                <div>
+                  <div className="cat-label">EARNED</div>
+                  <div className="cat-amount">{inr(c.earned)}</div>
+                </div>
+                <div>
+                  <div className="cat-label">SPENT</div>
+                  <div className="cat-amount">{inr(c.spent)}</div>
+                </div>
+                <div className="cat-card-actions">
+                  <button className="btn-icon-ghost" onClick={(e) => openEdit(c, e)} title="Edit">
                     <i className="ti ti-pencil" aria-hidden="true"></i>
                   </button>
                   <button className="btn-danger-ghost" onClick={(e) => handleDelete(c.id, e)} title="Delete">
                     <i className="ti ti-trash" aria-hidden="true"></i>
                   </button>
                 </div>
-              </td>
-            </tr>
-          )}
-        />
+              </div>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );
